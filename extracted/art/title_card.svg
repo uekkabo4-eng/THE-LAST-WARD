@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
-<defs><radialGradient id="bg"><stop stop-color="#273238"/><stop offset="1" stop-color="#05080b"/></radialGradient><linearGradient id="red"><stop stop-color="#4a0d0b"/><stop offset="1" stop-color="#b72a21"/></linearGradient></defs>
-<rect width="1600" height="900" fill="url(#bg)"/>
-<path d="M440 900V120h720v780M545 900V220h510v680" fill="none" stroke="#839196" stroke-width="18" opacity=".28"/>
-<path d="M800 220v680" stroke="url(#red)" stroke-width="12" opacity=".8"/>
-<text x="800" y="440" text-anchor="middle" fill="#e0e3e1" font-family="sans-serif" font-size="92" letter-spacing="13">THE LAST WARD</text>
-<text x="800" y="520" text-anchor="middle" fill="#b63830" font-family="sans-serif" font-size="42" letter-spacing="22">FILE 13</text>
-<text x="800" y="820" text-anchor="middle" fill="#9da8aa" font-family="sans-serif" font-size="24" letter-spacing="8">DO NOT TRUST THE SILENCE</text>
-</svg>
