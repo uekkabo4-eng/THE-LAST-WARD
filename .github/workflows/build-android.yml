@@ -23,31 +23,42 @@ jobs:
     container:
       image: barichello/godot-ci:4.3
 
+    env:
+      HOME: /github/home
+      ANDROID_HOME: /usr/lib/android-sdk
+      ANDROID_SDK_ROOT: /usr/lib/android-sdk
+
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
 
-      - name: Setup Godot environment
+      - name: Prepare Godot settings and templates
         run: |
           set -eux
 
-          mkdir -p ~/.local/share/godot/export_templates/
-          mkdir -p ~/.config/
+          mkdir -p "$HOME/.config/godot"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
 
-          mv /root/.config/godot ~/.config/godot
+          if [ -d /root/.config/godot ]; then
+            cp -a /root/.config/godot/. \
+              "$HOME/.config/godot/"
+          fi
 
-          mv /root/.local/share/godot/export_templates/4.3.stable \
-             ~/.local/share/godot/export_templates/4.3.stable
+          if [ -d /root/.local/share/godot/export_templates/4.3.stable ]; then
+            cp -a /root/.local/share/godot/export_templates/4.3.stable \
+              "$HOME/.local/share/godot/export_templates/"
+          fi
 
-          echo "Godot settings and templates installed"
+          echo "Checking templates in HOME:"
+          ls -la "$HOME/.local/share/godot/export_templates/4.3.stable"
 
-      - name: Verify Android SDK
+      - name: Verify Android tools
         run: |
           set -eux
 
-          test -d /usr/lib/android-sdk
-          test -d /usr/lib/android-sdk/build-tools/33.0.2
-          test -d /usr/lib/android-sdk/platforms/android-33
+          test -d "$ANDROID_HOME"
+          test -d "$ANDROID_HOME/build-tools/33.0.2"
+          test -d "$ANDROID_HOME/platforms/android-33"
 
           test -x /usr/lib/jvm/java-17-openjdk-amd64/bin/java
           test -f /root/debug.keystore
@@ -55,19 +66,31 @@ jobs:
           java -version
           godot --version
 
-          ls -la /root/.local/share/godot/export_templates/4.3.stable
-          ls -la /usr/lib/android-sdk/build-tools/33.0.2
+          echo "Android SDK verified"
+          echo "Godot templates verified"
 
-      - name: Clean duplicate project folder
+      - name: Configure Godot Android
         run: |
-          set -eux
+          SETTINGS="$HOME/.config/godot/editor_settings-4.3.tres"
 
-          test -f project.godot
+          touch "$SETTINGS"
+
+          cat >> "$SETTINGS" <<'EOF'
+
+          [resource]
+          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
+          export/android/android_sdk_path = "/usr/lib/android-sdk"
+          export/android/debug_keystore = "/root/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Remove duplicate project
+        run: |
           rm -rf extracted
+          test -f project.godot
 
-          echo "Project root verified"
-
-      - name: Configure Android export preset
+      - name: Create Android preset
         run: |
           cat > export_presets.cfg <<'EOF'
           [preset.0]
