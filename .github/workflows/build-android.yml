@@ -23,43 +23,53 @@ jobs:
       image: barichello/godot-ci:4.3
 
     env:
-      HOME: /github/home
+      HOME: /root
       JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
       ANDROID_HOME: /usr/lib/android-sdk
       ANDROID_SDK_ROOT: /usr/lib/android-sdk
-      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /github/home/.android/debug.keystore
-      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
-      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/.android/debug.keystore
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Android SDK 34
+      - name: Check Environment
         run: |
           set -eux
 
+          java -version
+          godot --version
+
+          test -d "$JAVA_HOME"
+          test -d "$ANDROID_HOME"
+
           mkdir -p "$HOME/.android"
 
+      - name: Install Android SDK
+        run: |
+          set -eux
+
           SDKMANAGER=$(find "$ANDROID_HOME" \
-            -name sdkmanager -type f 2>/dev/null | head -n 1)
+            -name sdkmanager -type f | head -n 1)
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
+            echo "SDKMANAGER NOT FOUND"
             exit 1
           fi
 
           yes | "$SDKMANAGER" \
             --sdk_root="$ANDROID_HOME" \
+            --licenses || true
+
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            --install \
             "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0"
+            "platforms;android-33" \
+            "build-tools;33.0.2"
 
-          test -d "$ANDROID_HOME/platforms/android-34"
-          test -d "$ANDROID_HOME/build-tools/34.0.0"
-
-          java -version
-          godot --version
+          test -d "$ANDROID_HOME/platforms/android-33"
+          test -d "$ANDROID_HOME/build-tools/33.0.2"
 
       - name: Create Debug Keystore
         run: |
@@ -67,33 +77,35 @@ jobs:
 
           mkdir -p "$HOME/.android"
 
-          if [ ! -f "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" ]; then
-            "$JAVA_HOME/bin/keytool" -genkeypair \
-              -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US" \
-              -noprompt
-          fi
+          "$JAVA_HOME/bin/keytool" -genkeypair \
+            -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -noprompt
 
-      - name: Prepare Export Templates
+      - name: Install Godot Export Templates
         run: |
           set -eux
 
+          mkdir -p /tmp/godot-templates
           mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
 
-          TEMPLATE=$(find / -type f \
-            -name android_debug.apk 2>/dev/null | head -n 1)
+          curl -fL \
+            "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz" \
+            -o /tmp/godot-templates/templates.tpz
 
-          test -n "$TEMPLATE"
+          python3 -c "
+          import zipfile
+          z = zipfile.ZipFile('/tmp/godot-templates/templates.tpz')
+          z.extractall('/tmp/godot-templates')
+          "
 
-          TEMPLATE_DIR=$(dirname "$TEMPLATE")
-
-          cp -a "$TEMPLATE_DIR/." \
+          cp -a /tmp/godot-templates/templates/. \
             "$HOME/.local/share/godot/export_templates/4.3.stable/"
 
           test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
@@ -105,11 +117,10 @@ jobs:
 
           mkdir -p "$HOME/.config/godot"
 
-          SETTINGS="$HOME/.config/godot/editor_settings-4.3.tres"
+          SETTINGS="$HOME/.config/godot/editor_settings-4.tres"
 
           cat > "$SETTINGS" <<EOF
-          [resource]
-          config_version = 5
+          [gd_resource type="EditorSettings" format=3]
 
           [resource]
           export/android/java_sdk_path = "$JAVA_HOME"
@@ -119,13 +130,21 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
+          test -s "$SETTINGS"
+
       - name: Clean Project
         run: |
+          set -eux
+
           rm -rf extracted
+          rm -rf .godot
+
           test -f project.godot
 
       - name: Create Android Preset
         run: |
+          set -eux
+
           cat > export_presets.cfg <<'EOF'
           [preset.0]
 
@@ -157,7 +176,12 @@ jobs:
 
       - name: Import Project
         run: |
-          godot --headless --editor --path . --quit
+          set -eux
+
+          godot --headless \
+            --editor \
+            --path . \
+            --quit
 
       - name: Export APK
         run: |
