@@ -20,56 +20,91 @@ jobs:
     name: Build Android APK
     runs-on: ubuntu-22.04
 
-    container:
-      image: barichello/godot-ci:4.3
-
     env:
-      HOME: /root
-      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
-      ANDROID_HOME: /usr/lib/android-sdk
-      ANDROID_SDK_ROOT: /usr/lib/android-sdk
-      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/.android/debug.keystore
+      GODOT_VERSION: 4.3
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
-      - name: Checkout
+      - name: Checkout Project
         uses: actions/checkout@v4
 
-      - name: Check Environment
-        run: |
-          set -eux
-          java -version
-          godot --version
-          python3 --version
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
-          test -x "$JAVA_HOME/bin/java"
-          test -d "$ANDROID_HOME"
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
-          mkdir -p "$HOME/.android"
-
-      - name: Install Android SDK
+      - name: Install Android Packages
         run: |
           set -eux
 
-          SDKMANAGER=$(find "$ANDROID_HOME" \
-            -name sdkmanager -type f 2>/dev/null | head -n 1)
+          sdkmanager --licenses || true
 
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: SDKMANAGER NOT FOUND"
-            exit 1
-          fi
-
-          yes | "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" \
-            --licenses || true
-
-          "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" \
+          sdkmanager \
             "platform-tools" \
-            "platforms;android-33" \
-            "build-tools;33.0.2"
+            "platforms;android-34" \
+            "build-tools;34.0.0"
 
-          test -d "$ANDROID_HOME/platforms/android-33"
-          test -d "$ANDROID_HOME/build-tools/33.0.2"
+          adb version
+
+          test -d "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+
+      - name: Download Godot 4.3
+        run: |
+          set -eux
+
+          mkdir -p "$HOME/godot"
+          cd "$HOME/godot"
+
+          wget -q \
+            "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip" \
+            -O godot.zip
+
+          unzip -o godot.zip
+
+          GODOT_BIN=$(find . -type f -name "Godot_v4.3-stable_linux.x86_64" | head -n 1)
+
+          test -n "$GODOT_BIN"
+
+          chmod +x "$GODOT_BIN"
+
+          sudo mv "$GODOT_BIN" /usr/local/bin/godot
+
+          godot --version
+
+      - name: Download Android Export Templates
+        run: |
+          set -eux
+
+          mkdir -p "$HOME/godot-templates"
+
+          wget -q \
+            "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz" \
+            -O "$HOME/godot-templates/templates.tpz"
+
+          mkdir -p "$HOME/godot-templates/extracted"
+
+          unzip -q \
+            "$HOME/godot-templates/templates.tpz" \
+            -d "$HOME/godot-templates/extracted"
+
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.3.stable"
+
+          mkdir -p "$TEMPLATE_DIR"
+
+          cp -a \
+            "$HOME/godot-templates/extracted/templates/." \
+            "$TEMPLATE_DIR/"
+
+          test -s "$TEMPLATE_DIR/android_debug.apk"
+          test -s "$TEMPLATE_DIR/android_release.apk"
+
+          echo "Godot Android templates installed"
 
       - name: Create Debug Keystore
         run: |
@@ -77,8 +112,8 @@ jobs:
 
           mkdir -p "$HOME/.android"
 
-          "$JAVA_HOME/bin/keytool" -genkeypair \
-            -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" \
+          keytool -genkeypair \
+            -keystore "$HOME/.android/debug.keystore" \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
@@ -88,48 +123,7 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US" \
             -noprompt
 
-          test -s "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
-
-      - name: Download Godot Templates
-        run: |
-          set -eux
-
-          mkdir -p /tmp/godot-templates
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
-
-          python3 - <<'PY'
-          import urllib.request
-
-          url = (
-              "https://github.com/godotengine/godot/releases/"
-              "download/4.3-stable/"
-              "Godot_v4.3-stable_export_templates.tpz"
-          )
-
-          target = "/tmp/godot-templates/templates.tpz"
-
-          print("Downloading Godot templates...")
-          urllib.request.urlretrieve(url, target)
-          print("Download complete")
-          PY
-
-          python3 - <<'PY'
-          import zipfile
-
-          archive = "/tmp/godot-templates/templates.tpz"
-          destination = "/tmp/godot-templates"
-
-          with zipfile.ZipFile(archive) as z:
-              z.extractall(destination)
-
-          print("Templates extracted")
-          PY
-
-          cp -a /tmp/godot-templates/templates/. \
-            "$HOME/.local/share/godot/export_templates/4.3.stable/"
-
-          test -s "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
-          test -s "$HOME/.local/share/godot/export_templates/4.3.stable/android_release.apk"
+          test -s "$HOME/.android/debug.keystore"
 
       - name: Configure Godot
         run: |
@@ -137,30 +131,42 @@ jobs:
 
           mkdir -p "$HOME/.config/godot"
 
-          SETTINGS="$HOME/.config/godot/editor_settings-4.tres"
-
-          cat > "$SETTINGS" <<EOF
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
+          config_version = 5
           export/android/java_sdk_path = "$JAVA_HOME"
           export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/debug_keystore = "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
           EOF
 
-          test -s "$SETTINGS"
+          cat "$HOME/.config/godot/editor_settings-4.tres"
 
-      - name: Clean Project
+      - name: Verify Project
         run: |
           set -eux
-          rm -rf extracted
-          rm -rf .godot
+
           test -s project.godot
 
-      - name: Create Android Preset
+          echo "Project files:"
+          ls -la
+
+          echo "Godot:"
+          godot --version
+
+          echo "Java:"
+          java -version
+
+          echo "Android SDK:"
+          ls "$ANDROID_HOME/platforms"
+
+      - name: Create Android Export Preset
         run: |
+          set -eux
+
           cat > export_presets.cfg <<'EOF'
           [preset.0]
 
@@ -190,40 +196,36 @@ jobs:
           screen/immersive_mode=true
           EOF
 
-      - name: Import Project
-        run: |
-          set -eux
-          godot --headless --editor --path . --quit
+          cat export_presets.cfg
 
-      - name: Verify Android Configuration
+      - name: Import Godot Project
         run: |
           set -eux
 
-          java -version
-          godot --version
+          godot \
+            --headless \
+            --editor \
+            --path . \
+            --quit
 
-          test -d "$ANDROID_HOME/platforms/android-33"
-          test -d "$ANDROID_HOME/build-tools/33.0.2"
-
-          test -s "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
-
-          ls -lh "$HOME/.local/share/godot/export_templates/4.3.stable/"
-
-      - name: Export APK
+      - name: Export Android APK
         run: |
           set -eux
 
           mkdir -p build
 
-          godot --headless \
+          godot \
+            --headless \
             --path . \
             --verbose \
-            --export-debug "Android" \
+            --export-debug \
+            "Android" \
             build/THE-LAST-WARD.apk
 
           test -s build/THE-LAST-WARD.apk
 
           echo "APK BUILD SUCCESSFUL"
+
           ls -lh build/THE-LAST-WARD.apk
 
       - name: Upload APK
