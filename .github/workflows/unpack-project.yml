@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Extract game project
@@ -27,26 +27,41 @@ jobs:
           archive = "THE-LAST-WARD-ENHANCED.zip"
 
           with zipfile.ZipFile(archive) as z:
-              assert z.testzip() is None, "Invalid ZIP"
+              bad = z.testzip()
+              if bad:
+                  raise RuntimeError(f"Corrupt ZIP entry: {bad}")
+
               for name in z.namelist():
                   p = PurePosixPath(name)
                   if p.is_absolute() or ".." in p.parts or "\\" in name:
-                      raise ValueError("Unsafe ZIP path")
+                      raise ValueError(f"Unsafe path: {name}")
+
               z.extractall("extracted")
 
           PY
 
           PROJECT=$(find extracted -name project.godot -type f | head -n 1)
-          test -n "$PROJECT"
+
+          if [ -z "$PROJECT" ]; then
+            echo "ERROR: project.godot not found"
+            exit 1
+          fi
+
           DIR=$(dirname "$PROJECT")
 
-          rsync -a "$DIR/" ./
+          rsync -a --exclude='.github/' "$DIR/" ./
+
+          echo "Project extracted successfully"
 
       - name: Save extracted files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add -A
-          git commit -m "Extract game project" || true
+          git reset -- .github/workflows/
+
+          git commit -m "Extract THE LAST WARD project" || true
+
           git push
           
