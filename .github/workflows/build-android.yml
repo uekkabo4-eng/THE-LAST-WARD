@@ -1,0 +1,104 @@
+
+name: Build THE LAST WARD APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "project.godot"
+      - "scenes/**"
+      - "scripts/**"
+      - "art/**"
+      - "audio/**"
+      - ".github/workflows/build-android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-22.04
+
+    container:
+      image: barichello/godot-ci:4.3
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Prepare Godot
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates
+          mkdir -p ~/.config
+
+          cp -a /root/.config/godot ~/.config/godot
+
+          cp -a \
+            /root/.local/share/godot/export_templates/4.3.stable \
+            ~/.local/share/godot/export_templates/
+
+      - name: Configure Android SDK
+        run: |
+          echo 'export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"' \
+            >> ~/.config/godot/editor_settings-4.3.tres
+
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          java -version
+          godot --version
+
+      - name: Create Android export preset
+        run: |
+          cat > export_presets.cfg <<'EOF'
+          [preset.0]
+
+          name="Android"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="build/THE-LAST-WARD.apk"
+
+          [preset.0.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          package/unique_name="com.thelastward.file13"
+          package/name="THE LAST WARD"
+          version/code=1
+          version/name="1.0"
+          screen/immersive_mode=true
+          EOF
+
+      - name: Import and check project
+        run: |
+          godot --headless --editor --path . --quit
+
+      - name: Build Android APK
+        run: |
+          mkdir -p build
+
+          godot --headless \
+            --path . \
+            --verbose \
+            --export-debug "Android" \
+            build/THE-LAST-WARD.apk
+
+          test -s build/THE-LAST-WARD.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: THE-LAST-WARD-APK
+          path: build/THE-LAST-WARD.apk
+          if-no-files-found: error
+          retention-days: 14
+          
