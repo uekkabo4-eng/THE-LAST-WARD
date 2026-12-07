@@ -17,7 +17,6 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-22.04
 
     container:
@@ -36,22 +35,37 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Prepare Android environment
+      - name: Install Android SDK 34
         run: |
           set -eux
 
           mkdir -p "$HOME/.android"
-          mkdir -p "$HOME/.local/share/godot/export_templates"
 
-          test -x "$JAVA_HOME/bin/java"
-          test -x "$JAVA_HOME/bin/keytool"
+          SDKMANAGER=$(find "$ANDROID_HOME" \
+            -name sdkmanager -type f 2>/dev/null | head -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+          test -d "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
 
           java -version
           godot --version
 
-          test -d "$ANDROID_HOME/platform-tools"
-          test -d "$ANDROID_HOME/platforms/android-33"
-          test -d "$ANDROID_HOME/build-tools/33.0.2"
+      - name: Create Debug Keystore
+        run: |
+          set -eux
+
+          mkdir -p "$HOME/.android"
 
           if [ ! -f "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" ]; then
             "$JAVA_HOME/bin/keytool" -genkeypair \
@@ -66,19 +80,18 @@ jobs:
               -noprompt
           fi
 
-          test -f "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
-
-      - name: Prepare Godot templates
+      - name: Prepare Export Templates
         run: |
           set -eux
 
-          TEMPLATE=$(find / -type f -name android_debug.apk 2>/dev/null | head -n 1)
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+
+          TEMPLATE=$(find / -type f \
+            -name android_debug.apk 2>/dev/null | head -n 1)
 
           test -n "$TEMPLATE"
 
           TEMPLATE_DIR=$(dirname "$TEMPLATE")
-
-          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
 
           cp -a "$TEMPLATE_DIR/." \
             "$HOME/.local/share/godot/export_templates/4.3.stable/"
@@ -86,12 +99,32 @@ jobs:
           test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
           test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_release.apk"
 
-      - name: Clean duplicate folder
+      - name: Configure Godot
+        run: |
+          set -eux
+
+          mkdir -p "$HOME/.config/godot"
+
+          SETTINGS="$HOME/.config/godot/editor_settings-4.3.tres"
+
+          cat > "$SETTINGS" <<EOF
+          [resource]
+          config_version = 5
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Clean Project
         run: |
           rm -rf extracted
           test -f project.godot
 
-      - name: Create Android preset
+      - name: Create Android Preset
         run: |
           cat > export_presets.cfg <<'EOF'
           [preset.0]
@@ -122,7 +155,7 @@ jobs:
           screen/immersive_mode=true
           EOF
 
-      - name: Import project
+      - name: Import Project
         run: |
           godot --headless --editor --path . --quit
 
