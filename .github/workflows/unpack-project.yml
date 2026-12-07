@@ -1,0 +1,52 @@
+
+name: Unpack THE LAST WARD
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "THE-LAST-WARD-ENHANCED.zip"
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Extract game project
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import PurePosixPath
+
+          archive = "THE-LAST-WARD-ENHANCED.zip"
+
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None, "Invalid ZIP"
+              for name in z.namelist():
+                  p = PurePosixPath(name)
+                  if p.is_absolute() or ".." in p.parts or "\\" in name:
+                      raise ValueError("Unsafe ZIP path")
+              z.extractall("extracted")
+
+          PY
+
+          PROJECT=$(find extracted -name project.godot -type f | head -n 1)
+          test -n "$PROJECT"
+          DIR=$(dirname "$PROJECT")
+
+          rsync -a "$DIR/" ./
+
+      - name: Save extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Extract game project" || true
+          git push
+          
