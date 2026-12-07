@@ -17,7 +17,6 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-22.04
 
     container:
@@ -25,67 +24,68 @@ jobs:
 
     env:
       HOME: /github/home
+      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
       ANDROID_HOME: /usr/lib/android-sdk
       ANDROID_SDK_ROOT: /usr/lib/android-sdk
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /github/home/.android/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
 
     steps:
-      - name: Checkout project
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Prepare Godot settings and templates
+      - name: Prepare Android environment
         run: |
           set -eux
 
-          mkdir -p "$HOME/.config/godot"
+          mkdir -p "$HOME/.android"
           mkdir -p "$HOME/.local/share/godot/export_templates"
 
-          if [ -d /root/.config/godot ]; then
-            cp -a /root/.config/godot/. \
-              "$HOME/.config/godot/"
-          fi
-
-          if [ -d /root/.local/share/godot/export_templates/4.3.stable ]; then
-            cp -a /root/.local/share/godot/export_templates/4.3.stable \
-              "$HOME/.local/share/godot/export_templates/"
-          fi
-
-          echo "Checking templates in HOME:"
-          ls -la "$HOME/.local/share/godot/export_templates/4.3.stable"
-
-      - name: Verify Android tools
-        run: |
-          set -eux
-
-          test -d "$ANDROID_HOME"
-          test -d "$ANDROID_HOME/build-tools/33.0.2"
-          test -d "$ANDROID_HOME/platforms/android-33"
-
-          test -x /usr/lib/jvm/java-17-openjdk-amd64/bin/java
-          test -f /root/debug.keystore
+          test -x "$JAVA_HOME/bin/java"
+          test -x "$JAVA_HOME/bin/keytool"
 
           java -version
           godot --version
 
-          echo "Android SDK verified"
-          echo "Godot templates verified"
+          test -d "$ANDROID_HOME/platform-tools"
+          test -d "$ANDROID_HOME/platforms/android-33"
+          test -d "$ANDROID_HOME/build-tools/33.0.2"
 
-      - name: Configure Godot Android
+          if [ ! -f "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" ]; then
+            "$JAVA_HOME/bin/keytool" -genkeypair \
+              -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -noprompt
+          fi
+
+          test -f "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
+
+      - name: Prepare Godot templates
         run: |
-          SETTINGS="$HOME/.config/godot/editor_settings-4.3.tres"
+          set -eux
 
-          touch "$SETTINGS"
+          TEMPLATE=$(find / -type f -name android_debug.apk 2>/dev/null | head -n 1)
 
-          cat >> "$SETTINGS" <<'EOF'
+          test -n "$TEMPLATE"
 
-          [resource]
-          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
-          export/android/android_sdk_path = "/usr/lib/android-sdk"
-          export/android/debug_keystore = "/root/debug.keystore"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
-          EOF
+          TEMPLATE_DIR=$(dirname "$TEMPLATE")
 
-      - name: Remove duplicate project
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+
+          cp -a "$TEMPLATE_DIR/." \
+            "$HOME/.local/share/godot/export_templates/4.3.stable/"
+
+          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_release.apk"
+
+      - name: Clean duplicate folder
         run: |
           rm -rf extracted
           test -f project.godot
@@ -110,6 +110,7 @@ jobs:
           custom_template/debug=""
           custom_template/release=""
           gradle_build/use_gradle_build=false
+          gradle_build/target_sdk=33
           architectures/armeabi-v7a=false
           architectures/arm64-v8a=true
           architectures/x86=false
@@ -125,7 +126,7 @@ jobs:
         run: |
           godot --headless --editor --path . --quit
 
-      - name: Export Android APK
+      - name: Export APK
         run: |
           set -eux
 
@@ -139,7 +140,6 @@ jobs:
 
           test -s build/THE-LAST-WARD.apk
 
-          echo "APK BUILD SUCCESSFUL"
           ls -lh build/THE-LAST-WARD.apk
 
       - name: Upload APK
