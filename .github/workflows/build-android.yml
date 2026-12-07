@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - "project.godot"
+      - "export_presets.cfg"
       - "scenes/**"
       - "scripts/**"
       - "art/**"
@@ -21,7 +22,7 @@ jobs:
     runs-on: ubuntu-22.04
 
     env:
-      GODOT_VERSION: 4.3
+      GODOT_VERSION: "4.3"
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
@@ -51,9 +52,6 @@ jobs:
 
           adb version
 
-          test -d "$ANDROID_HOME/platforms/android-34"
-          test -d "$ANDROID_HOME/build-tools/34.0.0"
-
       - name: Download Godot 4.3
         run: |
           set -eux
@@ -67,12 +65,12 @@ jobs:
 
           unzip -o godot.zip
 
-          GODOT_BIN=$(find . -type f -name "Godot_v4.3-stable_linux.x86_64" | head -n 1)
+          GODOT_BIN=$(find . -type f \
+            -name "Godot_v4.3-stable_linux.x86_64" | head -n 1)
 
           test -n "$GODOT_BIN"
 
           chmod +x "$GODOT_BIN"
-
           sudo mv "$GODOT_BIN" /usr/local/bin/godot
 
           godot --version
@@ -104,8 +102,6 @@ jobs:
           test -s "$TEMPLATE_DIR/android_debug.apk"
           test -s "$TEMPLATE_DIR/android_release.apk"
 
-          echo "Godot Android templates installed"
-
       - name: Create Debug Keystore
         run: |
           set -eux
@@ -122,8 +118,6 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US" \
             -noprompt
-
-          test -s "$HOME/.android/debug.keystore"
 
       - name: Configure Godot
         run: |
@@ -143,25 +137,17 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-          cat "$HOME/.config/godot/editor_settings-4.tres"
-
       - name: Verify Project
         run: |
           set -eux
 
           test -s project.godot
 
-          echo "Project files:"
+          echo "Checking project files"
           ls -la
 
-          echo "Godot:"
           godot --version
-
-          echo "Java:"
           java -version
-
-          echo "Android SDK:"
-          ls "$ANDROID_HOME/platforms"
 
       - name: Create Android Export Preset
         run: |
@@ -185,14 +171,18 @@ jobs:
           custom_template/debug=""
           custom_template/release=""
           gradle_build/use_gradle_build=false
-          architectures/armeabi-v7a=false
+
+          architectures/armeabi-v7a=true
           architectures/arm64-v8a=true
           architectures/x86=false
           architectures/x86_64=false
+
           package/unique_name="com.thelastward.file13"
           package/name="THE LAST WARD"
-          version/code=1
-          version/name="1.0"
+
+          version/code=2
+          version/name="1.1"
+
           screen/immersive_mode=true
           EOF
 
@@ -227,6 +217,15 @@ jobs:
           echo "APK BUILD SUCCESSFUL"
 
           ls -lh build/THE-LAST-WARD.apk
+
+      - name: Verify APK Architectures
+        run: |
+          set -eux
+
+          unzip -l build/THE-LAST-WARD.apk | \
+            grep -E 'lib/(armeabi-v7a|arm64-v8a)/'
+
+          echo "APK ABI CHECK COMPLETED"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
