@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-22.04
 
     container:
@@ -36,11 +37,11 @@ jobs:
       - name: Check Environment
         run: |
           set -eux
-
           java -version
           godot --version
+          python3 --version
 
-          test -d "$JAVA_HOME"
+          test -x "$JAVA_HOME/bin/java"
           test -d "$ANDROID_HOME"
 
           mkdir -p "$HOME/.android"
@@ -50,10 +51,10 @@ jobs:
           set -eux
 
           SDKMANAGER=$(find "$ANDROID_HOME" \
-            -name sdkmanager -type f | head -n 1)
+            -name sdkmanager -type f 2>/dev/null | head -n 1)
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "SDKMANAGER NOT FOUND"
+            echo "ERROR: SDKMANAGER NOT FOUND"
             exit 1
           fi
 
@@ -61,9 +62,8 @@ jobs:
             --sdk_root="$ANDROID_HOME" \
             --licenses || true
 
-          yes | "$SDKMANAGER" \
+          "$SDKMANAGER" \
             --sdk_root="$ANDROID_HOME" \
-            --install \
             "platform-tools" \
             "platforms;android-33" \
             "build-tools;33.0.2"
@@ -88,28 +88,48 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US" \
             -noprompt
 
-      - name: Install Godot Export Templates
+          test -s "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
+
+      - name: Download Godot Templates
         run: |
           set -eux
 
           mkdir -p /tmp/godot-templates
           mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
 
-          curl -fL \
-            "https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz" \
-            -o /tmp/godot-templates/templates.tpz
+          python3 - <<'PY'
+          import urllib.request
 
-          python3 -c "
+          url = (
+              "https://github.com/godotengine/godot/releases/"
+              "download/4.3-stable/"
+              "Godot_v4.3-stable_export_templates.tpz"
+          )
+
+          target = "/tmp/godot-templates/templates.tpz"
+
+          print("Downloading Godot templates...")
+          urllib.request.urlretrieve(url, target)
+          print("Download complete")
+          PY
+
+          python3 - <<'PY'
           import zipfile
-          z = zipfile.ZipFile('/tmp/godot-templates/templates.tpz')
-          z.extractall('/tmp/godot-templates')
-          "
+
+          archive = "/tmp/godot-templates/templates.tpz"
+          destination = "/tmp/godot-templates"
+
+          with zipfile.ZipFile(archive) as z:
+              z.extractall(destination)
+
+          print("Templates extracted")
+          PY
 
           cp -a /tmp/godot-templates/templates/. \
             "$HOME/.local/share/godot/export_templates/4.3.stable/"
 
-          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
-          test -f "$HOME/.local/share/godot/export_templates/4.3.stable/android_release.apk"
+          test -s "$HOME/.local/share/godot/export_templates/4.3.stable/android_debug.apk"
+          test -s "$HOME/.local/share/godot/export_templates/4.3.stable/android_release.apk"
 
       - name: Configure Godot
         run: |
@@ -135,16 +155,12 @@ jobs:
       - name: Clean Project
         run: |
           set -eux
-
           rm -rf extracted
           rm -rf .godot
-
-          test -f project.godot
+          test -s project.godot
 
       - name: Create Android Preset
         run: |
-          set -eux
-
           cat > export_presets.cfg <<'EOF'
           [preset.0]
 
@@ -177,11 +193,21 @@ jobs:
       - name: Import Project
         run: |
           set -eux
+          godot --headless --editor --path . --quit
 
-          godot --headless \
-            --editor \
-            --path . \
-            --quit
+      - name: Verify Android Configuration
+        run: |
+          set -eux
+
+          java -version
+          godot --version
+
+          test -d "$ANDROID_HOME/platforms/android-33"
+          test -d "$ANDROID_HOME/build-tools/33.0.2"
+
+          test -s "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
+
+          ls -lh "$HOME/.local/share/godot/export_templates/4.3.stable/"
 
       - name: Export APK
         run: |
