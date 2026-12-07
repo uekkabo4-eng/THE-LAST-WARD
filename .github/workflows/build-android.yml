@@ -17,7 +17,6 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
     runs-on: ubuntu-22.04
 
     container:
@@ -27,47 +26,91 @@ jobs:
       - name: Checkout project
         uses: actions/checkout@v4
 
-      - name: Check Android tools
+      - name: Locate Android and Godot tools
         run: |
-          set -e
+          set -eux
 
-          echo "Checking Java..."
-          java -version
+          export HOME=/github/home
+          mkdir -p "$HOME/.config/godot"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
 
-          echo "Checking Godot..."
-          godot --version
+          echo "Searching export templates..."
+          TEMPLATE=$(find / -type f -name android_debug.apk 2>/dev/null | head -n 1)
 
-          echo "Checking Android SDK..."
-          test -d /usr/lib/android-sdk
-          test -d /usr/lib/android-sdk/build-tools/33.0.2
-          test -d /usr/lib/android-sdk/platforms/android-33
+          if [ -z "$TEMPLATE" ]; then
+            echo "Android export templates not found"
+            exit 1
+          fi
 
-          echo "Checking Java path..."
-          test -x /usr/lib/jvm/java-17-openjdk-amd64/bin/java
+          TEMPLATE_DIR=$(dirname "$TEMPLATE")
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          cp -a "$TEMPLATE_DIR/." \
+            "$HOME/.local/share/godot/export_templates/4.3.stable/"
 
-          echo "Checking Debug Keystore..."
-          test -f /root/debug.keystore
+          echo "Searching Android SDK..."
+          SDKMANAGER=$(find / -type f -name sdkmanager 2>/dev/null | head -n 1)
 
-          echo "Checking export templates..."
-          test -d /root/.local/share/godot/export_templates/4.3.stable
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found"
+            exit 1
+          fi
 
-      - name: Configure Godot Android settings
+          SDK_ROOT=$(dirname "$(dirname "$(dirname "$SDKMANAGER")")")
+
+          export ANDROID_HOME="$SDK_ROOT"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-33" \
+            "build-tools;33.0.2"
+
+          echo "Searching Java..."
+          JAVA=$(find /usr/lib/jvm -type f -name java 2>/dev/null | head -n 1)
+
+          if [ -z "$JAVA" ]; then
+            echo "Java not found"
+            exit 1
+          fi
+
+          JAVA_HOME=$(dirname "$(dirname "$JAVA")")
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+
+          echo "Preparing Debug Keystore..."
+          mkdir -p "$HOME/.android"
+
+          keytool -genkeypair \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -noprompt
+
+      - name: Configure Godot
         run: |
-          mkdir -p /root/.config/godot
-
-          cat > /root/.config/godot/editor_settings-4.3.tres <<'EOF'
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
-          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
-          export/android/android_sdk_path = "/usr/lib/android-sdk"
-          export/android/debug_keystore = "/root/debug.keystore"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
           export/android/debug_keystore_user = "androiddebugkey"
           export/android/debug_keystore_pass = "android"
-          export/android/force_system_user = false
           EOF
 
-      - name: Create Android export preset
+          godot --version
+
+      - name: Create Android preset
         run: |
           cat > export_presets.cfg <<'EOF'
           [preset.0]
@@ -98,14 +141,12 @@ jobs:
           screen/immersive_mode=true
           EOF
 
-      - name: Import Godot project
+      - name: Import project
         run: |
           godot --headless --editor --path . --quit
 
-      - name: Build Android APK
+      - name: Export APK
         run: |
-          set -e
-
           mkdir -p build
 
           godot --headless \
@@ -116,7 +157,7 @@ jobs:
 
           test -s build/THE-LAST-WARD.apk
 
-          echo "APK BUILD SUCCESSFUL"
+          echo "APK CREATED SUCCESSFULLY"
           ls -lh build/THE-LAST-WARD.apk
 
       - name: Upload APK
@@ -124,6 +165,5 @@ jobs:
         with:
           name: THE-LAST-WARD-APK
           path: build/THE-LAST-WARD.apk
-          if-no-files-found: error
           retention-days: 14
           
