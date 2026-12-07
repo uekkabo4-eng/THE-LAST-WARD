@@ -19,12 +19,19 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Extract game project
+        env:
+          EXTRACT_DIR: ${{ runner.temp }}/the-last-ward-extracted
         run: |
+          rm -rf "$EXTRACT_DIR"
+          mkdir -p "$EXTRACT_DIR"
+
           python3 - <<'PY'
+          import os
           import zipfile
           from pathlib import PurePosixPath
 
           archive = "THE-LAST-WARD-ENHANCED.zip"
+          destination = os.environ["EXTRACT_DIR"]
 
           with zipfile.ZipFile(archive) as z:
               bad = z.testzip()
@@ -36,11 +43,10 @@ jobs:
                   if p.is_absolute() or ".." in p.parts or "\\" in name:
                       raise ValueError(f"Unsafe path: {name}")
 
-              z.extractall("extracted")
-
+              z.extractall(destination)
           PY
 
-          PROJECT=$(find extracted -name project.godot -type f | head -n 1)
+          PROJECT=$(find "$EXTRACT_DIR" -name project.godot -type f | head -n 1)
 
           if [ -z "$PROJECT" ]; then
             echo "ERROR: project.godot not found"
@@ -49,7 +55,7 @@ jobs:
 
           DIR=$(dirname "$PROJECT")
 
-          rsync -a --exclude='.github/' "$DIR/" ./
+          rsync -a --exclude='.github/' --exclude='.git/' "$DIR/" ./
 
           echo "Project extracted successfully"
 
@@ -61,7 +67,11 @@ jobs:
           git add -A
           git reset -- .github/workflows/
 
-          git commit -m "Extract THE LAST WARD project" || true
+          if git diff --cached --quiet; then
+            echo "No extracted project changes to commit"
+            exit 0
+          fi
 
+          git commit -m "Extract THE LAST WARD project"
           git push
           
